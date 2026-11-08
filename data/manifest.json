@@ -1,0 +1,51 @@
+[
+  {
+    "id": "ley2",
+    "nombre": "Zonificación forestal Ley 2.ª",
+    "conteo": 26,
+    "archivo": "ley2.geojson",
+    "nota": "26 polígonos; decisión previa oculta por defecto"
+  },
+  {
+    "id": "runap",
+    "nombre": "Registro de áreas protegidas",
+    "conteo": 1739,
+    "archivo": "runap.geojson",
+    "nota": "insumo proporcionado, actualización oficial por verificar"
+  },
+  {
+    "id": "campesinas",
+    "nombre": "ZRC constituidas",
+    "conteo": 20,
+    "archivo": "campesinas.geojson",
+    "nota": "insumo proporcionado"
+  },
+  {
+    "id": "resguardos",
+    "nombre": "Resguardos formalizados",
+    "conteo": 914,
+    "archivo": "resguardos.geojson",
+    "nota": "no incluye la totalidad de territorios ancestrales"
+  },
+  {
+    "id": "consejos",
+    "nombre": "Consejos comunitarios titulados",
+    "conteo": 347,
+    "archivo": "consejos.geojson",
+    "nota": "347 registros espaciales; 346 IDs de territorio distintos; simplificación adaptativa de hasta 20 m"
+  },
+  {
+    "id": "petroleo",
+    "nombre": "Áreas petroleras",
+    "conteo": 468,
+    "archivo": "petroleo.geojson",
+    "nota": "solo clasificación ASIGNADA del archivo 2025-06"
+  },
+  {
+    "id": "mineria",
+    "nombre": "Títulos mineros activos y suspendidos",
+    "conteo": 7093,
+    "archivo": "mineria.geojson",
+    "nota": "6993 activos + 100 suspendidos; otros estados excluidos"
+  }
+]

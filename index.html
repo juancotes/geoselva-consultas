@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#f7f5ee"><meta name="description" content="Consulta figuras territoriales en Colombia y exporta el resultado a Avenza.">
+<title>GeoSelva · Consultas rápidas</title><link rel="stylesheet" href="styles.css"><script src="search-core.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<div class="site">
+<header class="topbar"><a class="brand" href="#inicio" id="home-logo" aria-label="Volver al inicio"><span class="brand-mark">▦</span> GEOSELVA <span class="brand-fine">consultas rápidas</span></a><span class="top-right">CONSULTAS TERRITORIALES · COLOMBIA</span></header>
+<nav class="progress" aria-label="Navegación de la consulta">
+<button type="button" class="progress-step active" data-jump="1" aria-label="Ir a encontrar un lugar"><span>01</span><strong>Encontrar un lugar</strong></button><span class="progress-bar"></span>
+<button type="button" class="progress-step" data-jump="2" aria-label="Ir a elegir qué mostrar" disabled><span>02</span><strong>Elegir qué mostrar</strong></button><span class="progress-bar"></span>
+<button type="button" class="progress-step" data-jump="3" aria-label="Ir a revisar y descargar" disabled><span>03</span><strong>Revisar y descargar</strong></button>
+</nav>
+<main>
+<section class="journey" id="journey">
+  <div class="workpane">
+    <section class="wizard-screen active" id="screen-1" aria-labelledby="title-1">
+      <div class="eyebrow"><span class="spark">✳</span> 01 / LOCALIZAR</div>
+      <h1 id="title-1">¿Qué lugar quieres <em>consultar?</em></h1>
+      <p class="lead">Busca un territorio colectivo, una reserva, un municipio o cualquier lugar de Colombia.</p>
+      <div class="search-area">
+        <label for="search" class="input-label">Territorio o lugar</label>
+        <div class="search-scope"><label for="department-scope">Buscar en</label><select id="department-scope" aria-label="Filtrar búsqueda por departamento"><option value="">Toda Colombia</option></select></div>
+        <div class="searchline"><span class="search-icon" aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Escribe el nombre de un lugar…" autocomplete="off" spellcheck="false" maxlength="135"><button id="search-osm" type="button">Buscar en línea <span aria-hidden="true">↗</span></button></div>
+        <p class="fine"><span id="search-note">Cargando índice territorial. La consulta de otros lugares puede requerir conexión.</span></p>
+        <div class="results" id="search-results" hidden role="listbox" aria-label="Resultados de la búsqueda"></div>
+      </div>
+      <div class="divider-with-word"><span>O TAMBIÉN PUEDES</span></div>
+      <div class="quick-grid"><button class="quick" id="my-location" type="button"><span class="quick-icon">◎</span><span><strong>Mi ubicación</strong><small>Con permiso del dispositivo</small></span><span>↗</span></button>
+      <button class="quick" id="open-picker" type="button"><span class="quick-icon">▧</span><span><strong>Elegir en un mapa</strong><small>Mover y ajustar el encuadre</small></span><span>↗</span></button></div>
+      <div class="starter-row"><span>O prueba con</span><button data-example="putumayo">Putumayo</button><button data-example="guaviare">Guaviare</button><button data-example="choco">Chocó</button></div>
+    </section>
+    <section class="wizard-screen" id="screen-2" aria-labelledby="title-2" hidden>
+      <div class="eyebrow"><span class="spark">✳</span> 02 / FIGURAS</div>
+      <h1 id="title-2">Figuras presentes <em>en el área.</em></h1>
+      <p class="lead smaller">Estas son las figuras que aparecen en el territorio. Se muestran todas inicialmente; apaga las que no quieras incluir.</p>
+      <div class="selected-place"><div><small>EL LUGAR QUE ELEGISTE</small><strong id="place-label">—</strong><span id="place-sub">—</span></div><div class="selected-place-actions"><button type="button" id="adjust-frame">Ajustar en mapa</button><button type="button" id="change-place">Cambiar</button></div></div>
+      <div class="findings-intro"><strong id="findings-count">Buscando figuras…</strong><span id="findings-help">Comprobamos las capas del mapa.</span></div>
+      <div class="layer-picker" id="layer-picker"></div>
+      <div class="actions-row"><button type="button" class="soft-button" id="back-place">← Lugar</button><button type="button" class="cta" id="to-map">Ver mi mapa <span>↗</span></button></div>
+    </section>
+  </div>
+</section>
+<section class="editor-screen" id="screen-3" aria-labelledby="title-3" hidden>
+ <div class="editor-head"><div><div class="eyebrow">03 / MAPA</div><h1 id="title-3">Revisar <em>mapa.</em></h1><p>Revisa el mapa y su contexto geográfico. La descarga conserva esta composición.</p></div><div class="editor-head-actions"><button type="button" class="soft-button" id="back-layers">← Cambiar capas</button><button type="button" class="cta" id="download">↓ Exportar mapa</button></div></div>
+ <div class="editor-grid"><aside class="editor-side">
+  <div class="side-section"><div class="side-title"><strong>Tu lugar</strong><button type="button" id="edit-location">Cambiar</button></div><p id="editor-place">—</p><p class="fine">El recuadro de ubicación se incluye directamente en el mapa y en su exportación.</p></div>
+  <div class="side-section"><div class="side-title"><strong>Capas de tu mapa</strong><button type="button" id="select-other">Añadir</button></div><div id="editor-layers"></div></div>
+  <details class="options"><summary>Personalizar apariencia</summary><div class="field"><label for="background-select">Fondo cartográfico</label><select id="background-select"><option value="mapbiomas" selected>MapBiomas · Atenuado (recomendado)</option><option value="mapbiomas-original">MapBiomas · Colores originales</option><option value="none">Sin coberturas</option></select></div><p class="fine">Fondo atenuado para diferenciar las figuras. Puedes recuperar los colores originales de MapBiomas para interpretar sus coberturas.</p><div class="field"><label for="opacity-range">Intensidad de las figuras <output id="opacity-output">100 %</output></label><input type="range" id="opacity-range" min="45" max="140" value="100" step="5"></div><label class="checkline"><input type="checkbox" id="labels-toggle" checked> Etiquetas de las figuras territoriales</label><label class="checkline"><input type="checkbox" id="towns-toggle" checked> Cabeceras y centros poblados</label><p class="fine" id="towns-note">Puntos locales: cabeceras a escala regional y otros centros poblados al acercarse. No requiere consultar al DANE en línea.</p><label class="checkline"><input type="checkbox" id="context-toggle" checked> Ríos y vías según la escala</label><p class="fine" id="context-note">Los principales aparecen primero; los secundarios solo cuando permiten leer el mapa sin saturarlo.</p><label class="checkline"><input type="checkbox" id="marker-toggle" checked> Mostrar marcador si existe</label></details>
+  <div class="side-section export-settings"><div class="side-title"><strong>Preparar descarga</strong></div><label class="checkline"><input type="checkbox" id="legend-toggle" checked> Incluir leyenda</label><label class="checkline"><input type="checkbox" id="title-toggle" checked> Incluir título y fuentes</label><label for="map-title">Título del mapa</label><input id="map-title" type="text" maxlength="80" value="Consulta territorial" aria-label="Título del mapa"><p class="fine">Selecciona el formato. PDF geoespacial experimental: comprueba su importación en Avenza antes de usarlo en campo.</p><label for="export-format">Formato de salida</label><select id="export-format"><option value="tif">GeoTIFF</option><option value="pdf">PDF geoespacial (experimental)</option></select><button class="cta full" id="download-side" type="button">↓ Exportar mapa</button><p class="download-message" id="download-message" role="status" aria-live="polite"></p></div>
+  <details class="sources"><summary>Fuentes y límites de los datos</summary><p>Los insumos fueron proporcionados para esta prueba. Algunas geometrías están simplificadas y las fechas oficiales deben comprobarse. No sustituye la consulta de fuentes oficiales ni sirve para delimitar derechos.</p><p>La presencia de un polígono no implica actividad extractiva efectiva; un área sin figura tampoco demuestra ausencia de derechos o usos.</p><p><a href="https://colombia.mapbiomas.org/terminos-de-uso/" target="_blank" rel="noopener noreferrer">MapBiomas Colombia, Colección 3, 2024 (CC BY-SA)</a> · <a href="https://anh.gov.co/es/hidrocarburos/mapa-de-tierras/" target="_blank" rel="noopener noreferrer">ANH</a> · <a href="https://www.parquesnacionales.gov.co/sistema-nacional-de-areas-protegidas/" target="_blank" rel="noopener noreferrer">RUNAP</a> · <a href="https://www.ant.gov.co/" target="_blank" rel="noopener noreferrer">ANT</a></p></details>
+ </aside>
+ <div class="map-frame"><div class="map-hero"><div><strong>Vista final</strong><small>Arrastra para mover · rueda o dedos para acercar</small></div><div class="map-hero-buttons"><button id="place-pin" type="button">+ Poner marcador</button><button id="refit" type="button">Centrar en el lugar</button></div></div>
+  <div class="map-area" id="map-area" aria-label="Mapa interactivo de edición"><canvas id="base-canvas" aria-hidden="true"></canvas><canvas id="mapa" aria-label="Mapa editable. Haz clic en una figura para ver información."></canvas>
+  <div class="map-controls"><button id="mas" title="Acercar" aria-label="Acercar" type="button">+</button><button id="menos" title="Alejar" aria-label="Alejar" type="button">−</button><button id="inicio" title="Ver Colombia" aria-label="Ver Colombia" type="button">⌂</button></div>
+  <article class="feature-card" id="feature-card" hidden><button class="close" id="cerrar-ficha" aria-label="Cerrar ficha" type="button">×</button><div id="ficha-cuerpo"></div></article>
+  <div class="map-credit" id="map-credit">Figuras: archivos aportados · Geometrías simplificadas</div></div>
+  <div class="map-bottom"><span id="map-status">—</span><button id="refresh-findings" type="button">Buscar figuras en este encuadre ↗</button></div>
+ </div></div>
+</section>
+</main>
+<footer class="site-footer"><span>GEOSELVA · CONSULTAS RÁPIDAS</span><span>Prototipo experimental · Colombia · v0.9</span></footer>
+</div>
+<dialog id="picker-dialog" class="picker-dialog"><div class="picker-panel"><div class="picker-head"><div><small>ELIGE TU LUGAR</small><h2>Mueve el mapa hasta encontrarlo</h2><p>El encuadre visible será tu zona inicial. Toca un punto si también quieres incluir un marcador.</p></div><button type="button" class="close-dialog" id="close-picker" aria-label="Cerrar">×</button></div><div id="picker-host"></div><div class="picker-actions"><span id="picker-info">Puedes mover o acercar el mapa.</span><button id="confirm-picker" class="cta" type="button">Usar este encuadre ↗</button></div></div></dialog>
+<div class="message" id="toast" hidden role="status" aria-live="polite"></div>
+</body></html>
