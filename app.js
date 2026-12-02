@@ -45,6 +45,7 @@ async function ensureAllLayers(){await Promise.all(LAYERS.map(l=>ensureLayer(l.i
 function featureVisible(f){return selectedLayers.has(f.layer)&&(!SUB[f.layer]||categoryEnabled[f.layer].has(f.type))}
 function styleOf(f){const l=byId[f.layer];const c=categoryOpen.has(f.layer)?(SUB[f.layer]?.find(x=>x[0]===f.type)?.[1]||l.color):l.color;return{fill:c,stroke:l.edge,alpha:Math.min(.86,l.alpha*1.32*opacityValue*(layerOpacity[f.layer]||1))}}
 const canvas=$('mapa'),ctx=canvas.getContext('2d',{alpha:true}),baseCanvas=$('base-canvas'),baseCtx=baseCanvas.getContext('2d',{alpha:false});
+let pickerView=null,editorView=null,initialView=null,stage2Layers=null,mbOpacity=1,exporting=false;
 let viewW=900,viewH=550,center=merc(-73.5,4.2),zoom=5.1,raf=0,inPicker=false,pickerAdjust=false,marker=null,pickerPin=null,marking=false,renderTiles=[],tileReadyCount=0,baseMode='mapbiomas',baseStyle='muted',tileCache=new Map(),lastFrame=null;
 
 const MB_CLASSES=[{"id":1,"name":"Formación boscosa","color":"#1f8d49"},{"id":3,"name":"Bosque","color":"#1f8d49"},{"id":5,"name":"Manglar","color":"#04381d"},{"id":6,"name":"Bosque inundable","color":"#026975"},{"id":9,"name":"Silvicultura","color":"#7a5900"},{"id":10,"name":"Formación natural no boscosa","color":"#d6bc74"},{"id":11,"name":"Formación natural no forestal inundable","color":"#519799"},{"id":12,"name":"Formación herbácea","color":"#d6bc74"},{"id":13,"name":"Otra formación natural no forestal","color":"#d89f5c"},{"id":14,"name":"Área agropecuaria","color":"#ffefc3"},{"id":21,"name":"Mosaico de agricultura o pasto","color":"#ffefc3"},{"id":22,"name":"Área sin vegetación","color":"#d4271e"},{"id":23,"name":"Playas, dunas y bancos de arena","color":"#ffa07a"},{"id":24,"name":"Infraestructura urbana","color":"#d4271e"},{"id":25,"name":"Otra área sin vegetación","color":"#db4d4f"},{"id":26,"name":"Cuerpo de agua","color":"#2532e4"},{"id":27,"name":"No observado","color":"#ffffff"},{"id":29,"name":"Afloramiento rocoso","color":"#ffaa5f"},{"id":30,"name":"Minería","color":"#9c0027"},{"id":31,"name":"Acuicultura","color":"#091077"},{"id":32,"name":"Planicie de marea hipersalina","color":"#fc8114"},{"id":33,"name":"Río, lago u océano","color":"#2532e4"},{"id":34,"name":"Glaciar y nival","color":"#93dfe6"},{"id":35,"name":"Palma aceitera","color":"#9065d0"},{"id":49,"name":"Vegetación leñosa sobre arena","color":"#02d659"},{"id":50,"name":"Vegetación herbácea sobre arena","color":"#ad5100"},{"id":68,"name":"Otra área natural sin vegetación","color":"#e97a7a"},{"id":74,"name":"Plátano y banano (beta)","color":"#be83f7"},{"id":75,"name":"Parques solares","color":"#c12100"},{"id":81,"name":"Herbazales o arbustales andinos","color":"#dfeb62"},{"id":82,"name":"Herbazales o arbustales andinos inundables","color":"#6fc179"}];
@@ -71,7 +72,7 @@ async function loadTileManifest(){
  catch(err){tileManifest=new Set();console.warn(err);toast('No se puede abrir el fondo MapBiomas. Comprueba que extrajiste todo el ZIP.',true)}
 }
 function requestTile(z,mx,my){const key=`${z}/${mx}/${my}`;
- if(tileManifest&&!tileManifest.has(key))return null;
+ if(!tileManifest||!tileManifest.has(key))return null;
  if(tileCache.has(key))return tileCache.get(key);
  const img=new Image();const t={img,loaded:false,error:false};tileCache.set(key,t);
  img.onload=()=>{t.loaded=true;redraw()};img.onerror=()=>{t.error=true;redraw()};
@@ -96,15 +97,16 @@ function drawBackground(){const dpr=Math.min(devicePixelRatio||1,2),w=Math.max(1
   }
  }
  // La leyenda cromática solo corresponde al fondo original, sin atenuación.
- if(baseStyle==='muted'){mbVisible=[];return}
- const data=baseCtx.getImageData(0,0,w,h).data,colors=new Set();for(let i=0;i<data.length;i+=4){const key=(data[i]<<16)|(data[i+1]<<8)|data[i+2];if(MB_BY_RGB.has(key))colors.add(key)}
- mbVisible=[...colors].map(x=>MB_BY_RGB.get(x)).filter(c=>c.id!==27).sort((a,b)=>a.id-b.id);
+ if(baseStyle==='muted'){mbVisible=[];applyBaseOpacity();return}
+ // La leyenda se calcula bajo demanda, nunca durante el desplazamiento.
+ applyBaseOpacity();
 }
+function applyBaseOpacity(){if(mbOpacity<1){baseCtx.save();baseCtx.globalAlpha=1-mbOpacity;baseCtx.fillStyle='#f7f7f0';baseCtx.fillRect(0,0,viewW,viewH);baseCtx.restore()}}
 function pathFeature(g,f,w,h){const z=pixels(),x0=center.x*z-w/2,y0=center.y*z-h/2;g.beginPath();for(const poly of f.parts)for(const ring of poly){for(let i=0;i<ring.length;i++){const p=ring[i],x=p[0]*z-x0,y=p[1]*z-y0;i?g.lineTo(x,y):g.moveTo(x,y)}g.closePath()}}
 
 // Referencias cartográficas preparadas por cuadrícula 1°.
 // Solo se piden los archivos presentes en el índice y requeridos por la escala.
-let contextManifest={},contextCache=new Map(),contextPending=new Set(),majorRivers=[],allPlaces=[],contextBusy=0;
+let contextManifest={},contextCache=new Map(),contextFailures=new Map(),contextPending=new Set(),majorRivers=[],allPlaces=[],contextBusy=0;
 const CTX_LEVELS={roads_main:7.6,roads_mid:9.6,roads_local:11.7,streams_named:10.1,streams_local:12.25};
 const CTX_COLORS={roads_main:'#8c7766',roads_mid:'#aa9c85',roads_local:'#bcb9ae',streams_named:'#7ba8bb',streams_local:'#b2cbd6'};
 function contextKinds(){return Object.keys(CTX_LEVELS).filter(k=>zoom>=CTX_LEVELS[k]);}
@@ -120,16 +122,16 @@ function prepContext(raw){
  return {id,parts,bb,name};
 }
 function requestContextTiles(){
- if(!showContext||!place||inPicker)return;
+ if(!showContext||(!inPicker&&stage!==3))return;
  const area=viewLonLat(),left=Math.max(-82,Math.floor(area[0])),right=Math.min(-66,Math.floor(area[2]));
  const low=Math.max(-5,Math.floor(area[1])),high=Math.min(14,Math.floor(area[3]));
  const ks=contextKinds();let requested=0;
  for(const k of ks){const allowed=new Set(contextManifest[k]||[]);for(let x=left;x<=right;x++)for(let y=low;y<=high;y++){
-  const t=`${x}_${y}`,key=k+'/'+t;if(!allowed.has(t)||contextCache.has(key)||contextPending.has(key))continue;
+  const t=`${x}_${y}`,key=k+'/'+t;if(!allowed.has(t)||contextCache.has(key)||contextPending.has(key)||(contextFailures.get(key)||0)>Date.now())continue;
   if(contextPending.size>=9||requested>=10)break;
   requested++;contextPending.add(key);fetch('data/context/'+key+'.json').then(r=>{if(!r.ok)throw Error('Contexto '+key);return r.json()})
    .then(raw=>{contextCache.set(key,raw.map(prepContext));if(contextCache.size>220){for(const old of contextCache.keys()){contextCache.delete(old);if(contextCache.size<170)break}};redraw()})
-   .catch(e=>console.warn(e)).finally(()=>{contextPending.delete(key);if(stage===3)setTimeout(requestContextTiles,150)});
+   .catch(e=>{contextFailures.set(key,Date.now()+60000);console.warn(e)}).finally(()=>{contextPending.delete(key);if(stage===3||inPicker)setTimeout(requestContextTiles,150)});
  }}
 }
 function contextLine(g,w,h,f){const z=pixels(),x0=center.x*z-w/2,y0=center.y*z-h/2;g.beginPath();
@@ -143,7 +145,7 @@ function drawCartographicContext(g,w,h){
   if(zoom<CTX_LEVELS[kind])continue;
   seen.clear();g.strokeStyle=CTX_COLORS[kind];g.globalAlpha=kind==='roads_main'?.85:kind==='streams_named'?.74:kind==='streams_local'?.5:.63;
   g.lineWidth=kind==='roads_main'?(zoom>=10?1.65:1.1):kind==='roads_mid'?1.05:kind==='roads_local'?.55:kind==='streams_named'?1.15:.65;
-  for(const [key,features] of contextCache){if(!key.startsWith(kind+'/'))continue;
+  for(const [key,features] of contextCache){if(!key.startsWith(kind+'/'))continue;const [lon,lat]=key.split('/')[1].split('_').map(Number),nw=merc(lon,lat+1),se=merc(lon+1,lat);if(!overlaps([nw.x,nw.y,se.x,se.y],v))continue;
    for(const f of features){if(seen.has(f.id)||!overlaps(f.bb,v))continue;seen.add(f.id);contextLine(g,w,h,f);g.stroke()}
   }
  }
@@ -202,7 +204,7 @@ function drawTownLabels(g,w,h){
  g.restore();
 }
 function scheduleTowns(){requestContextTiles();redraw()}
-function drawMarker(g,w,h){if(!marker||!showMarker||place?.kind==='populated')return;const p=pScreen([marker.x,marker.y],w,h);if(p.x<0||p.x>w||p.y<0||p.y>h)return;g.save();g.shadowBlur=6;g.shadowColor='#1d38384d';g.fillStyle='#c6514a';g.strokeStyle='#fffef5';g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,7,0,Math.PI*2);g.fill();g.stroke();g.restore()}
+function drawMarker(g,w,h){if(!marker||!showMarker||(!inPicker&&place?.kind==='populated'))return;const p=pScreen([marker.x,marker.y],w,h);if(p.x<0||p.x>w||p.y<0||p.y>h)return;g.save();g.shadowBlur=6;g.shadowColor='#1d38384d';g.fillStyle='#c6514a';g.strokeStyle='#fffef5';g.lineWidth=3;g.beginPath();g.arc(p.x,p.y,7,0,Math.PI*2);g.fill();g.stroke();g.restore()}
 
 // Barra de escala aproximada, ajustada por latitud para Web Mercator.
 function drawScaleBar(g,w,h){
@@ -275,14 +277,14 @@ function drawChosenBoundary(g,w,h){
 function drawMap(g,w,h,exported=false){
  g.save();g.setTransform(w/viewW,0,0,h/viewH,0,0);if(!exported)g.clearRect(0,0,viewW,viewH);
  drawReference(g,viewW,viewH,false);
- const stats=drawFeatures(g,viewW,viewH);
+ const stats=inPicker?{visible:0,present:0}:drawFeatures(g,viewW,viewH);if(inPicker)occupiedLabels=[];
  drawCartographicContext(g,viewW,viewH);
- drawChosenBoundary(g,viewW,viewH);
- drawTownLabels(g,viewW,viewH);drawMarker(g,viewW,viewH);drawSelectedPoint(g,viewW,viewH);
- if(!inPicker&&stage===3){drawContextInset(g,viewW,viewH);drawScaleBar(g,viewW,viewH);drawDecor(g,viewW,viewH,exported)}
+ if(!inPicker)drawChosenBoundary(g,viewW,viewH);
+ drawTownLabels(g,viewW,viewH);drawMarker(g,viewW,viewH);if(!inPicker)drawSelectedPoint(g,viewW,viewH);
+ if(!inPicker&&stage===3&&!exported&&viewW>700){drawContextInset(g,viewW,viewH);drawScaleBar(g,viewW,viewH)}
  g.restore();return stats
 }
-function redraw(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(!canvas.isConnected||!viewW||!viewH)return;const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(viewW*dpr),h=Math.round(viewH*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}drawBackground();const stats=drawMap(ctx,w,h);$('map-credit').textContent=(baseMode==='mapbiomas'?`Fondo: MapBiomas Colombia · C3 · 2024 · ${baseStyle==='muted'?'atenuado · ':''}CC BY-SA · `:'')+'Figuras y referencias: archivos aportados';if(!inPicker&&stage===3){requestContextTiles();const meters=Math.round(WORLD/pixels());$('map-status').textContent=`${stats.visible.toLocaleString('es-CO')} figuras dibujadas · ${stats.present} capas · ~${fmt(meters)} m/píxel${['department','municipality'].includes(place?.kind)&&!chosenAdminPolygon?' · límite administrativo no disponible':''}${baseMode==='mapbiomas'&&zoom>10?' · fondo MapBiomas ampliado; detalle limitado por la resolución web':''}`;updateLocator()}if(inPicker)$('picker-info').textContent='Acerca, arrastra y confirma el área que se ve en pantalla.'})}
+function redraw(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(!canvas.isConnected||(!inPicker&&stage!==3)||!viewW||!viewH)return;const dpr=Math.min(devicePixelRatio||1,2),w=Math.round(viewW*dpr),h=Math.round(viewH*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}drawBackground();const stats=drawMap(ctx,w,h);$('map-credit').textContent=(baseMode==='mapbiomas'?`Fondo: MapBiomas Colombia · C3 · 2024 · ${baseStyle==='muted'?'atenuado · ':''}CC BY-SA · `:'')+'Figuras y referencias: archivos aportados';if(!inPicker&&stage===3){requestContextTiles();const meters=Math.round(WORLD/pixels());$('map-status').textContent=`${stats.visible.toLocaleString('es-CO')} figuras dibujadas · ${stats.present} capas · ~${fmt(meters)} m/píxel${['department','municipality'].includes(place?.kind)&&!chosenAdminPolygon?' · límite administrativo no disponible':''}${baseMode==='mapbiomas'&&zoom>10?' · fondo MapBiomas ampliado; detalle limitado por la resolución web':''}`;updateLocator()}if(inPicker){requestContextTiles();}if(inPicker&&!pickerPin)$('picker-info').textContent='Acerca, arrastra y confirma el área que se ve en pantalla.'})}
 let pointers=new Map(),firstPointer=null,pinch=null,moved=false;
 canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);const r=canvas.getBoundingClientRect(),p={x:e.clientX-r.left,y:e.clientY-r.top};pointers.set(e.pointerId,p);if(pointers.size===1){firstPointer={...p};moved=false}else if(pointers.size===2){const v=[...pointers.values()];pinch={dist:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y),zoom}}canvas.classList.add('grabbing')});
 canvas.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const r=canvas.getBoundingClientRect(),p={x:e.clientX-r.left,y:e.clientY-r.top},old=pointers.get(e.pointerId);pointers.set(e.pointerId,p);if(pointers.size===1){center.x-=(p.x-old.x)/pixels();center.y-=(p.y-old.y)/pixels();clampCenter();if(firstPointer&&Math.hypot(p.x-firstPointer.x,p.y-firstPointer.y)>5)moved=true;redraw()}else if(pointers.size===2&&pinch){const v=[...pointers.values()],dist=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);if(dist>15)zoomTo(pinch.zoom+Math.log2(dist/Math.max(1,pinch.dist)));moved=true}});
@@ -290,10 +292,10 @@ function pointerEnd(e){if(!pointers.has(e.pointerId))return;const p=pointers.get
 canvas.addEventListener('pointerup',pointerEnd);canvas.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);if(!pointers.size){canvas.classList.remove('grabbing');scheduleTowns()}});
 canvas.addEventListener('wheel',e=>{e.preventDefault();const r=canvas.getBoundingClientRect();zoomTo(zoom+(e.deltaY<0?.35:-.35),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 canvas.addEventListener('dblclick',e=>{e.preventDefault();const r=canvas.getBoundingClientRect();zoomTo(zoom+.65,e.clientX-r.left,e.clientY-r.top)});
-$('mas').onclick=()=>zoomTo(zoom+.65);$('menos').onclick=()=>zoomTo(zoom-.65);$('inicio').onclick=()=>fitBounds([-79.6,-4.5,-66.5,13.2]);
+$('mas').onclick=()=>zoomTo(zoom+.65);$('menos').onclick=()=>zoomTo(zoom-.65);$('inicio').onclick=()=>{if(inPicker)fitBounds(pickerAdjust&&place?place.bbox:[-79.6,-4.5,-66.5,13.2]);else if(initialView){center={...initialView.center};zoom=initialView.zoom+Math.log2(Math.min(viewW/initialView.w,viewH/initialView.h));scheduleTowns()}else if(place)fitBounds(place.bbox)};
 function pointInRing(p,ring){let yes=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])yes=!yes}return yes}
 function pointInFeature(p,f){for(const poly of f.parts)if(pointInRing(p,poly[0])&&!poly.slice(1).some(r=>pointInRing(p,r)))return true;return false}
-function tap(x,y){if(inPicker){pickerPin=screenPoint(x,y);marker={x:pickerPin[0],y:pickerPin[1]};$('picker-info').textContent='Marcador colocado. Puedes elegir otro punto o confirmar el área.';redraw();return}const p=screenPoint(x,y);if(marking){marker={x:p[0],y:p[1]};marking=false;$('place-pin').classList.remove('pin-active');$('place-pin').textContent='+ Poner marcador';redraw();toast('Marcador incluido en tu mapa.');return}const hits=[];for(const layer of [...LAYERS].reverse()){if(!selectedLayers.has(layer.id))continue;const data=layerData.get(layer.id);if(!data)continue;for(const f of data.features)if(featureVisible(f)&&overlaps(f.bb,[p[0],p[1],p[0],p[1]])&&pointInFeature(p,f))hits.push(f)}if(!hits.length){$('feature-card').hidden=true;selectedFeature=null;redraw();return}
+function tap(x,y){if(inPicker){pickerPin=screenPoint(x,y);marker={x:pickerPin[0],y:pickerPin[1]};$('picker-info').textContent='Marcador colocado. Puedes elegir otro punto o confirmar el área.';redraw();return}const p=screenPoint(x,y);const hits=[];for(const layer of [...LAYERS].reverse()){if(!selectedLayers.has(layer.id))continue;const data=layerData.get(layer.id);if(!data)continue;for(const f of data.features)if(featureVisible(f)&&overlaps(f.bb,[p[0],p[1],p[0],p[1]])&&pointInFeature(p,f))hits.push(f)}if(!hits.length){$('feature-card').hidden=true;selectedFeature=null;redraw();return}
  hits.sort((a,b)=>(a.bb[2]-a.bb[0])*(a.bb[3]-a.bb[1])-(b.bb[2]-b.bb[0])*(b.bb[3]-b.bb[1]));cursorHits=hits;showHitList(hits)}
 function showHitList(hits){const box=$('ficha-cuerpo');box.replaceChildren();if(hits.length>1){box.append(el('h3',`${hits.length} figuras coinciden aquí`));for(const f of hits.slice(0,20)){const b=el('button',`${f.props.nombre} · ${byId[f.layer].short}`,'hit-option');b.onclick=()=>showOne(f);box.append(b)}if(hits.length>20)box.append(el('p','Acércate para diferenciar las figuras que se superponen.'))}else showOne(hits[0]);$('feature-card').hidden=false}
 function showOne(f){selectedFeature=f;const box=$('ficha-cuerpo');box.replaceChildren();if(cursorHits.length>1){const b=el('button','← Ver todas las figuras','hit-option');b.onclick=()=>showHitList(cursorHits);box.append(b)}box.append(el('h3',f.props.nombre),el('p',byId[f.layer].name));const dl=el('dl');for(const [key,value] of f.props.info||[])if(value!==undefined&&value!==null&&String(value).trim()){dl.append(el('dt',key),el('dd',String(value)))}box.append(dl);if(f.props.url&&/^https:\/\//.test(f.props.url)){const a=el('a','Ver documento o ficha oficial ↗');a.href=f.props.url;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}$('feature-card').hidden=false;redraw()}
@@ -358,7 +360,7 @@ async function discover(initial=true,exact=true){
  }finally{if(serial===discoverySerial){appBusy=false;redraw()}}
 }
 function layerMarkup(l,forEditor=false){const outer=el('div',undefined,forEditor?'editor-layer':'layer-item');outer.classList.toggle('is-on',selectedLayers.has(l.id));const main=el('div',undefined,'layer-main');const cb=document.createElement('input');cb.type='checkbox';cb.checked=selectedLayers.has(l.id);cb.id=(forEditor?'edit-':'pick-')+l.id;cb.setAttribute('aria-label','Mostrar '+l.name);cb.onchange=()=>{if(cb.checked){selectedLayers.add(l.id);if(stage===3)ensureLayer(l.id).catch(err=>{selectedLayers.delete(l.id);renderLayerPickers();toast(err.message,true)})}else selectedLayers.delete(l.id);renderLayerPickers();updateArt();redraw()};const sw=el('span',undefined,'color-dot');sw.style.setProperty('--tone',l.color);sw.style.setProperty('--edge',l.edge);if(l.id==='ley2')sw.style.backgroundImage='repeating-linear-gradient(135deg,transparent 0 4px,#56764166 4px 6px)';const name=el('label',l.name,'layer-name');name.htmlFor=cb.id;const count=el('span',`${fmt(selectionCounts[l.id]||0)}`,'count-tag');count.title='Figuras que intersectan el territorio o encuadre consultado';main.append(cb,sw,name,count);
- if(SUB[l.id]||forEditor){const b=el('button',categoryOpen.has(l.id)?(forEditor?'Ajustar ▴':'Tipos ▴'):(forEditor?'Ajustar ▾':'Tipos ▾'),'small-control');b.type='button';b.title='Mostrar categorías';b.onclick=()=>{if(categoryOpen.has(l.id))categoryOpen.delete(l.id);else categoryOpen.add(l.id);renderLayerPickers();updateArt();redraw()};main.append(b)}
+ if(SUB[l.id]||forEditor){const b=el('button',(SUB[l.id]?'Categorías':'Estilo')+(categoryOpen.has(l.id)?' ▴':' ▾'),'small-control');b.type='button';b.title=SUB[l.id]?'Desglosar por categorías':'Personalizar estilo';b.onclick=()=>{if(categoryOpen.has(l.id))categoryOpen.delete(l.id);else categoryOpen.add(l.id);renderLayerPickers();updateArt();redraw()};main.append(b)}
  const help=el('button','ⓘ','small-control');help.title='Qué representa esta capa';help.type='button';help.setAttribute('aria-label','Información de '+l.name);main.append(help);outer.append(main);
  const detail=el('div',undefined,'layer-detail');detail.hidden=true;detail.append(el('div',l.desc));const link=el('a','Consultar información oficial ↗');link.href=l.url;link.target='_blank';link.rel='noopener noreferrer';detail.append(link);help.onclick=()=>{detail.hidden=!detail.hidden};outer.append(detail);
  if(categoryOpen.has(l.id)&&(SUB[l.id]||forEditor)){const cats=el('div',undefined,'layer-detail');if(SUB[l.id])cats.append(el('div','Activa o desactiva las categorías:','layer-explainer'));for(const [key,color] of (SUB[l.id]||[])){const row=el('label',undefined,'category-check');const cb2=document.createElement('input');cb2.type='checkbox';cb2.checked=categoryEnabled[l.id].has(key);cb2.onchange=()=>{if(cb2.checked){categoryEnabled[l.id].add(key);selectedLayers.add(l.id)}else categoryEnabled[l.id].delete(key);renderLayerPickers();redraw();updateArt()};const dot=el('span',undefined,'color-dot');dot.style.setProperty('--tone',color);dot.style.setProperty('--edge',l.edge);row.append(cb2,dot,el('span',key));cats.append(row)}if(forEditor){const lab=el('label','Intensidad de esta capa','layer-explainer');lab.style.display='block';lab.style.marginTop='9px';const slider=document.createElement('input');slider.type='range';slider.min='30';slider.max='180';slider.step='10';slider.value=String(Math.round((layerOpacity[l.id]||1)*100));slider.style.width='100%';slider.setAttribute('aria-label','Intensidad de '+l.name);slider.oninput=()=>{layerOpacity[l.id]=+slider.value/100;redraw()};cats.append(lab,slider)}outer.append(cats)}return outer}
@@ -366,10 +368,17 @@ function renderLayerPickers(){const ids=[...LAYERS].sort((a,b)=>{const ia=place?
  const a=$('layer-picker'),b=$('editor-layers');a.replaceChildren();b.replaceChildren();for(const l of ids){if(selectionCounts[l.id]>0||selectedLayers.has(l.id))a.append(layerMarkup(l));else{const el=layerMarkup(l);el.style.opacity='.70';a.append(el)}b.append(layerMarkup(l,true))}}
 function updateArt(){ /* No hay esquema decorativo: las figuras se gestionan desde el panel de capas. */ }
 function defaultMapTitle(name){return `Consulta territorial · ${name.slice(0,48)}`}
+function resetAppearance(){baseMode='mapbiomas';baseStyle='muted';mbOpacity=1;opacityValue=1;showLabels=showTowns=showContext=showMarker=true;showLegend=showTitle=true;selectedFeature=null;cursorHits=[];marking=false;for(const id of Object.keys(layerOpacity))delete layerOpacity[id];categoryOpen.clear();for(const [id,cats] of Object.entries(SUB))categoryEnabled[id]=new Set(cats.map(x=>x[0]));$('background-select').value='mapbiomas';$('mb-opacity').value=100;$('mb-opacity-output').textContent='100 %';$('opacity-range').value=100;$('opacity-output').textContent='100 %';for(const id of ['labels-toggle','towns-toggle','context-toggle','legend-toggle','title-toggle','sources-toggle','scale-toggle','locator-toggle'])$(id).checked=true;$('export-frame').value='current';$('export-format').value='pdf';$('export-quality').value='native';$('map-title').value=defaultMapTitle(place?.name||'Colombia');$('download-message').textContent='';$('feature-card').hidden=true;document.querySelector('.editor-side').classList.remove('mobile-open');$('mobile-layers').setAttribute('aria-expanded','false')}
+function snapshotView(){return {center:{...center},zoom,viewW,viewH,marker,baseMode,baseStyle,mbOpacity,showContext,showTowns,showMarker}}
+function restoreView(v){if(!v)return;({center,zoom,viewW,viewH,marker,baseMode,baseStyle,mbOpacity,showContext,showTowns,showMarker}=v);center={...center}}
 function goStage(n,fromMenu=false){
+ if(exporting)return;const prev=stage;
  if(n>=2&&!place){toast('Primero elige un lugar.');return}
  if(n===3&&fromMenu&&furthestStage<3){toast('Antes elige las figuras que quieres mostrar.');return}
- stage=n;furthestStage=Math.max(furthestStage,n);
+ if(prev===3&&n<3){discoverySerial++;resetAppearance();if(stage2Layers){selectedLayers.clear();for(const id of stage2Layers.ids)selectedLayers.add(id);for(const id of stage2Layers.open)categoryOpen.add(id);for(const [id,values] of stage2Layers.cats)categoryEnabled[id]=new Set(values)}initialView=null;furthestStage=2;renderLayerPickers()}
+ if(n===1&&prev!==1){discoverySerial++;searchSerial++;appBusy=false;place=null;chosenTerritory=null;chosenAdminPolygon=null;selectedLayers.clear();selectionCounts={};stage2Layers=null;marker=null;initialView=null;furthestStage=1;resetAppearance()}
+ if(n===3&&prev!==3)stage2Layers={ids:[...selectedLayers],open:[...categoryOpen],cats:Object.entries(categoryEnabled).map(([id,s])=>[id,[...s]])};
+ stage=n;furthestStage=Math.max(furthestStage,n);document.body.classList.toggle('editing-map',n===3);
  $('journey').hidden=n===3;$('screen-3').hidden=n!==3;
  for(const num of [1,2]){$(`screen-${num}`).hidden=num!==n;$(`screen-${num}`).classList.toggle('active',num===n)}
  for(const btn of document.querySelectorAll('.progress-step')){
@@ -378,7 +387,7 @@ function goStage(n,fromMenu=false){
   btn.setAttribute('aria-current',i===n?'step':'false');
  }
  if(n===2){$('place-label').textContent=place.name;$('place-sub').textContent=place.description||place.group||'Colombia'}
- if(n===3){Promise.all([...selectedLayers].map(id=>ensureLayer(id))).catch(err=>toast(err.message,true));$('editor-place').textContent=place.name;renderLayerPickers();setTimeout(()=>{setCanvasSize();redraw();scheduleTowns()},25)}
+ if(n===3){Promise.all([...selectedLayers].map(id=>ensureLayer(id))).catch(err=>toast(err.message,true));$('editor-place').textContent=place.name;renderLayerPickers();setTimeout(()=>{if(stage!==3||inPicker)return;setCanvasSize();if(prev!==3){fitBounds(place.bbox);marker=place.mark?merc(place.mark[0],place.mark[1]):null;initialView={center:{...center},zoom,w:viewW,h:viewH}}redraw();scheduleTowns()},25)}
  window.scrollTo({top:0,behavior:'smooth'});updateArt();
 }
 function selectPlace(p){
@@ -388,7 +397,7 @@ function selectPlace(p){
  // Una consulta nueva empieza con un título, marcador y selección propios.
  $('map-title').value=defaultMapTitle(p.name);
  $('download-message').textContent='';marker=null;pickerPin=null;marking=false;
- $('place-pin').classList.remove('pin-active');$('place-pin').textContent='+ Poner marcador';
+ resetAppearance();initialView=null;furthestStage=2;
  categoryOpen.clear();for(const id of Object.keys(layerOpacity))delete layerOpacity[id];
  for(const [id,cats] of Object.entries(SUB))categoryEnabled[id]=new Set(cats.map(x=>x[0]));
  chosenTerritory=p.layer&&Number.isInteger(p.featureIndex)?{layer:p.layer,indices:p.featureIndices||[p.featureIndex]}:null;
@@ -407,12 +416,8 @@ document.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>{const pres
 const osmCache=new Map(),asyncAdmin={timeout:11000};
 function territorialRows(){return territoryIndex.map(r=>({...r,kind:'territory',municipality:'',source:byId[r.layer].short}));}
 function rebuildSearch(){searchRecords=[...departmentRecords,...adminRecords,...territorialRows()];if($('search').value.trim())showLocalResults()}
-function currentScope(){return $('department-scope')?.value||''}
+function currentScope(){return ''}
 function localMatches(q){return GeoSearch.matches(searchRecords,q,currentScope(),12)}
-function populateScopes(){const sel=$('department-scope');if(!sel)return;
- const previous=sel.value;sel.replaceChildren(new Option('Toda Colombia',''));
- for(const d of departmentRecords){sel.append(new Option(d.name,d.name))}sel.value=previous;
-}
 async function fetchTimed(url, timeout=11000){
  const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),timeout);
  try{const r=await fetch(url,{signal:ctrl.signal,cache:'default'});if(!r.ok)throw Error(`HTTP ${r.status}`);return await r.json()}
@@ -499,7 +504,7 @@ async function loadIndex(){
   fetch('data/territory_index.json'),fetch('data/colombia_outline.json'),fetch('data/departments.json')]);
   if(!res.ok||!depts.ok)throw Error('Índices locales incompletos');territoryIndex=await res.json();departmentRecords=await depts.json();
   if(outline.ok)countryOutline=await outline.json();
-  populateScopes();rebuildSearch();
+  rebuildSearch();
   await loadDaneCenters();loadAdminIndex(); // La búsqueda local de puntos funciona incluso sin el índice de polígonos.
  }catch(err){console.error(err);toast('No se pudieron cargar los archivos de nombres y territorios.',true)}
  finally{loadingIndex=false;redraw()}
@@ -508,7 +513,7 @@ $('search').addEventListener('input',()=>{
  showLocalResults();const q=GeoSearch.splitQuery($('search').value).name;
  if(q.length>=3&&centersState==='pending'){loadDaneCenters()}
 });
-$('department-scope').addEventListener('change',showLocalResults);
+
 $('search').addEventListener('keydown',e=>{if(e.key==='Escape')$('search-results').hidden=true;
  if(e.key==='Enter'){e.preventDefault();const first=$('search-results').querySelector('button');if(first)first.click();else searchOSM()}});
 async function searchOSM(){const q=$('search').value.trim();if(q.length<2){toast('Escribe al menos dos caracteres.',true);return}
@@ -538,34 +543,31 @@ $('search-osm').onclick=searchOSM;
 function locate(){if(!navigator.geolocation){toast('Tu navegador no ofrece ubicación GPS.',true);return}const btn=$('my-location');btn.disabled=true;navigator.geolocation.getCurrentPosition(p=>{btn.disabled=false;let lat=p.coords.latitude,lon=p.coords.longitude,acc=Math.max(p.coords.accuracy||300,5000),km=acc/1000,dlon=km/(111*Math.max(.25,Math.cos(lat*Math.PI/180))),dlat=km/111;
  selectPlace({name:'Alrededor de mi ubicación',description:`Ubicación aproximada · precisión informada ±${Math.round(p.coords.accuracy||0)} m`,bbox:[lon-dlon*2,lat-dlat*2,lon+dlon*2,lat+dlat*2],mark:[lon,lat]});toast('Tu ubicación se usa aquí y no se guarda en un servidor propio.')},e=>{btn.disabled=false;toast('No obtuvimos tu ubicación. Puedes elegir un lugar o abrir el mapa.',true)},{enableHighAccuracy:false,timeout:15000,maximumAge:60000})}
 $('my-location').onclick=locate;
-function pickerOpen(adjust=false){inPicker=true;pickerAdjust=adjust;pickerPin=null;const dlg=$('picker-dialog');$('picker-host').append($('map-area'));dlg.showModal();setTimeout(()=>{setCanvasSize();if(!place)fitBounds([-79.5,-4.5,-66.5,13]);redraw()},60)}
-function pickerClose(){inPicker=false;$('map-host').append($('map-area'));$('picker-dialog').close();setTimeout(setCanvasSize,55)}
+function pickerOpen(adjust=false){if(inPicker)return;editorView=snapshotView();inPicker=true;pickerAdjust=adjust;pickerPin=null;marker=null;baseMode='mapbiomas';baseStyle='muted';mbOpacity=1;showContext=showTowns=showMarker=true;$('feature-card').hidden=true;const dlg=$('picker-dialog');$('picker-host').append($('map-area'));dlg.showModal();setCanvasSize();if(adjust&&place)fitBounds(place.bbox);else if(pickerView){center={...pickerView.center};zoom=pickerView.zoom;marker=pickerView.marker;pickerPin=marker?[marker.x,marker.y]:null}else fitBounds([-79.5,-4.5,-66.5,13]);scheduleTowns()}
+function pickerClose(){if(!inPicker)return;if(!pickerAdjust)pickerView=snapshotView();inPicker=false;restoreView(editorView);editorView=null;$('map-host').append($('map-area'));$('picker-dialog').close();setCanvasSize();redraw()}
 $('open-picker').onclick=()=>pickerOpen(false);$('adjust-frame').onclick=()=>pickerOpen(true);$('close-picker').onclick=pickerClose;
 $('picker-dialog').addEventListener('cancel',e=>{e.preventDefault();pickerClose()});
 $('confirm-picker').onclick=()=>{const bounds=viewLonLat();const pin=pickerPin?(()=>{const a=lonlat(pickerPin[0],pickerPin[1]);return[a.lon,a.lat]})():null;const p=pickerAdjust&&place?{...place,bbox:bounds,mark:pin||(marker?(()=>{const t=lonlat(marker.x,marker.y);return[t.lon,t.lat]})():null),description:(place.description||'Zona elegida')+' · encuadre ajustado'}: {name:'Área elegida en el mapa',description:'Encuadre seleccionado manualmente',bbox:bounds,mark:pin};pickerClose();selectPlace(p)};
 $('change-place').onclick=()=>goStage(1);$('back-place').onclick=()=>goStage(1);$('edit-location').onclick=()=>goStage(1);$('select-other').onclick=()=>goStage(2);$('back-layers').onclick=()=>goStage(2);
 $('to-map').onclick=()=>goStage(3);
-$('place-pin').onclick=()=>{marking=!marking;$('place-pin').classList.toggle('pin-active',marking);$('place-pin').textContent=marking?'Toca el mapa para colocarlo':' + Poner marcador';if(marking)toast('Toca un punto del mapa para colocar el marcador.')};
-$('refit').onclick=()=>{if(place){fitBounds(place.bbox);toast('Centrado en el lugar original.')}};
 $('refresh-findings').onclick=async()=>{if(appBusy)return;await discover(false,true);toast('Cruces recalculados en el encuadre actual.');};
 $('background-select').onchange=e=>{baseMode=e.target.value==='none'?'none':'mapbiomas';baseStyle=e.target.value==='mapbiomas-original'?'original':'muted';redraw()};
 $('opacity-range').oninput=e=>{opacityValue=+e.target.value/100;$('opacity-output').textContent=`${e.target.value} %`;redraw()};
-$('labels-toggle').onchange=e=>{showLabels=e.target.checked;redraw()};$('towns-toggle').onchange=e=>{showTowns=e.target.checked;redraw()};$('context-toggle').onchange=e=>{showContext=e.target.checked;requestContextTiles();redraw()};$('marker-toggle').onchange=e=>{showMarker=e.target.checked;redraw()};
-$('title-toggle').onchange=e=>{showTitle=e.target.checked;redraw()};$('legend-toggle').onchange=e=>{showLegend=e.target.checked;redraw()};$('map-title').addEventListener('input',redraw);
+$('labels-toggle').onchange=e=>{showLabels=e.target.checked;redraw()};$('towns-toggle').onchange=e=>{showTowns=e.target.checked;redraw()};$('context-toggle').onchange=e=>{showContext=e.target.checked;requestContextTiles();redraw()};;
+$('mb-opacity').oninput=e=>{mbOpacity=+e.target.value/100;$('mb-opacity-output').textContent=`${e.target.value} %`;redraw()};
 function updateLocator(){ /* Recuadro de ubicación ahora dibujado sobre el mapa. */ }
 // GeoTIFF de una sola banda RGB entrelazada y georreferencia WGS 84 / Pseudo-Mercator.
-function makeTIFF(rgb,w,h,minX,maxY,pixelX,pixelY,compressed){const tags=[],enc=new TextEncoder();const tag=(id,type,val)=>tags.push({id,type,val});tag(256,4,w);tag(257,4,h);tag(258,3,[8,8,8]);tag(259,3,compressed?8:1);tag(262,3,2);tag(270,2,'GeoSelva v0.9 - MapBiomas Colombia C3 2024; datos territoriales aportados');tag(273,4,0);tag(277,3,3);tag(278,4,h);tag(279,4,rgb.length);tag(282,5,[[72,1]]);tag(283,5,[[72,1]]);tag(284,3,1);tag(296,3,2);tag(305,2,'GeoSelva v0.9');tag(33550,12,[pixelX,pixelY,0]);tag(33922,12,[0,0,0,minX,maxY,0]);tag(34735,3,[1,1,0,4,1024,0,1,1,1025,0,1,1,3072,0,1,3857,3076,0,1,9001]);tags.sort((a,b)=>a.id-b.id);
+function makeTIFF(rgb,w,h,minX,maxY,pixelX,pixelY,compressed){const tags=[],enc=new TextEncoder();const tag=(id,type,val)=>tags.push({id,type,val});tag(256,4,w);tag(257,4,h);tag(258,3,[8,8,8]);tag(259,3,compressed?8:1);tag(262,3,2);tag(270,2,'GeoSelva v1.0 - MapBiomas Colombia C3 2024; datos territoriales aportados');tag(273,4,0);tag(277,3,3);tag(278,4,h);tag(279,4,rgb.length);tag(282,5,[[72,1]]);tag(283,5,[[72,1]]);tag(284,3,1);tag(296,3,2);tag(305,2,'GeoSelva v1.0');tag(33550,12,[pixelX,pixelY,0]);tag(33922,12,[0,0,0,minX,maxY,0]);tag(34735,3,[1,1,0,4,1024,0,1,1,1025,0,1,1,3072,0,1,3857,3076,0,1,9001]);tags.sort((a,b)=>a.id-b.id);
  const bytesPer={2:1,3:2,4:4,5:8,12:8};function encode(t){if(t.type===2){const b=enc.encode(t.val),a=new Uint8Array(b.length+1);a.set(b);return{bytes:a,count:a.length}}const v=Array.isArray(t.val)?t.val:[t.val],a=new Uint8Array(v.length*bytesPer[t.type]),dv=new DataView(a.buffer);let o=0;for(const x of v){if(t.type===3){dv.setUint16(o,x,true);o+=2}else if(t.type===4){dv.setUint32(o,x,true);o+=4}else if(t.type===12){dv.setFloat64(o,x,true);o+=8}else if(t.type===5){dv.setUint32(o,x[0],true);dv.setUint32(o+4,x[1],true);o+=8}}return{bytes:a,count:v.length}}
  let ptr=8+2+tags.length*12+4;for(const t of tags){const e=encode(t);t.bytes=e.bytes;t.count=e.count;if(t.bytes.length>4){ptr+=ptr%2;t.offset=ptr;ptr+=t.bytes.length}}ptr+=ptr%2;const offset=ptr,out=new Uint8Array(offset+rgb.length),dv=new DataView(out.buffer);out[0]=73;out[1]=73;dv.setUint16(2,42,true);dv.setUint32(4,8,true);dv.setUint16(8,tags.length,true);for(let i=0;i<tags.length;i++){const t=tags[i],p=10+i*12;dv.setUint16(p,t.id,true);dv.setUint16(p+2,t.type,true);dv.setUint32(p+4,t.count,true);if(t.id===273)dv.setUint32(p+8,offset,true);else if(t.bytes.length<=4)out.set(t.bytes,p+8);else{dv.setUint32(p+8,t.offset,true);out.set(t.bytes,t.offset)}}dv.setUint32(10+tags.length*12,0,true);out.set(rgb,offset);return out}
 async function compressRGB(rgb){if(!('CompressionStream' in window))return {bytes:rgb,compressed:false};const a=await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer();return{bytes:new Uint8Array(a),compressed:true}}
 // Escritura directa de un PDF 1.7 con viewport geoespacial Adobe/ISO.
 // No es un PDF ordinario con una imagen: incluye /VP, /Measure, /GCS y /GPTS.
 // Esta implementación es experimental y requiere prueba de importación con Avenza.
-async function makeGeospatialPDF(canvas,bounds){const jpeg=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.94));if(!jpeg)throw Error('No se pudo codificar la imagen del PDF');
- const jpg=new Uint8Array(await jpeg.arrayBuffer()),w=canvas.width,h=canvas.height,pageW=840,pageH=pageW*h/w;
+async function makeGeospatialPDF(canvas,bounds,mapRect={x:0,y:0,w:canvas.width,h:canvas.height}){const w=canvas.width,h=canvas.height,pageW=840,pageH=pageW*h/w;const rgba=canvas.getContext('2d').getImageData(0,0,w,h).data,rgb=new Uint8Array(w*h*3);for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2]}const payload=await compressRGB(rgb),jpg=payload.bytes;
  const [minLon,minLat,maxLon,maxLat]=bounds,fmtv=n=>Number(n).toFixed(9).replace(/0+$/,'').replace(/\.$/,'');
- const bbox=`0 0 ${fmtv(pageW)} ${fmtv(pageH)}`;
- const wkt='GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AUTHORITY["EPSG","4326"]]';
+ const bbox=`0 0 ${fmtv(pageW)} ${fmtv(pageH)}`, scale=pageW/w, vpbox=[mapRect.x*scale,(h-mapRect.y-mapRect.h)*scale,(mapRect.x+mapRect.w)*scale,(h-mapRect.y)*scale].map(fmtv).join(' ');
+ const wkt='PROJCS["WGS 84 / Pseudo-Mercator",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1],EXTENSION["PROJ4","+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs"],AUTHORITY["EPSG","3857"]]';
  const gpts=[minLat,minLon,maxLat,minLon,maxLat,maxLon,minLat,maxLon].map(fmtv).join(' ');
  const encoder=new TextEncoder(),blocks=[],offsets=[0];let pos=0;
  function push(x){const b=typeof x==='string'?encoder.encode(x):x;blocks.push(b);pos+=b.length}
@@ -575,35 +577,13 @@ async function makeGeospatialPDF(canvas,bounds){const jpeg=await new Promise(res
  obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [${bbox}] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R /VP [6 0 R] >>`);
  const content=`q\n${fmtv(pageW)} 0 0 ${fmtv(pageH)} 0 0 cm\n/Im0 Do\nQ\n`;
  obj(4,`<< /Length ${encoder.encode(content).length} >>\nstream\n${content}endstream`);
- offsets[5]=pos;push(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`);push(jpg);push('\nendstream\nendobj\n');
- obj(6,`<< /Type /Viewport /Name (GeoSelva) /BBox [${bbox}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /LPTS [0 0 0 1 1 1 1 0] /GPTS [${gpts}] /GCS << /Type /GEOGCS /EPSG 4326 /WKT (${wkt}) >> >> >>`);
+ offsets[5]=pos;push(`5 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 ${payload.compressed?'/Filter /FlateDecode':''} /Length ${jpg.length} >>\nstream\n`);push(jpg);push('\nendstream\nendobj\n');
+ obj(6,`<< /Type /Viewport /Name (GeoSelva) /BBox [${vpbox}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /LPTS [0 0 0 1 1 1 1 0] /GPTS [${gpts}] /GCS << /Type /PROJCS /EPSG 3857 /WKT (${wkt}) >> >> >>`);
  const xref=pos;push('xref\n0 7\n0000000000 65535 f \n');for(let i=1;i<=6;i++)push(String(offsets[i]).padStart(10,'0')+' 00000 n \n');
  push(`trailer\n<< /Root 1 0 R /Size 7 >>\nstartxref\n${xref}\n%%EOF\n`);
  return new Blob(blocks,{type:'application/pdf'});
 }
 function saveBlob(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),45000)}
-async function download(){if(appBusy)return;appBusy=true;const btns=[$('download'),$('download-side')],status=$('download-message');btns.forEach(b=>b.disabled=true);status.textContent='Componiendo el mapa…';
- try{
-  await Promise.all([...selectedLayers].map(id=>ensureLayer(id)));
-  drawBackground();if(baseMode==='mapbiomas'&&renderTiles.length){await Promise.all(renderTiles.map(t=>t.img.decode().catch(()=>null)));drawBackground()}
-  const good=renderTiles.some(t=>t.loaded);if(baseMode==='mapbiomas'&&!good)throw Error('MapBiomas no se ha cargado. Comprueba los archivos del ZIP o selecciona «Sin coberturas». No se exportó un mapa vacío.');
-  const scl=Math.min(2.5,2600/viewW,2600/viewH,Math.sqrt(3600000/(viewW*viewH))),w=Math.max(1,Math.round(viewW*scl)),h=Math.max(1,Math.round(viewH*scl));
-  const off=document.createElement('canvas');off.width=w;off.height=h;const g=off.getContext('2d',{alpha:false,willReadFrequently:true});
-  g.fillStyle='#f7f7f0';g.fillRect(0,0,w,h);g.drawImage(baseCanvas,0,0,w,h);drawMap(g,w,h,true);
-  const z=pixels(),left=center.x-viewW/(2*z),top=center.y-viewH/(2*z),minX=(left-.5)*WORLD,maxY=(.5-top)*WORLD,px=WORLD*viewW/(z*w),py=WORLD*viewH/(z*h);
-  const format=$('export-format').value;
-  if(format==='pdf'){
-   status.textContent='Generando PDF geoespacial…';const pdf=await makeGeospatialPDF(off,viewLonLat());saveBlob(pdf,'geoselva_consulta_geoespacial.pdf');
-   status.textContent=`PDF geoespacial preparado (${(pdf.size/1048576).toFixed(1)} MB). Incluye metadatos geográficos; su compatibilidad con Avenza está pendiente de una prueba en dispositivo.`;
-  }else{
-   const image=g.getImageData(0,0,w,h).data,rgb=new Uint8Array(w*h*3);for(let i=0,j=0;i<image.length;i+=4){rgb[j++]=image[i];rgb[j++]=image[i+1];rgb[j++]=image[i+2]}
-   status.textContent='Comprimiendo GeoTIFF…';const payload=await compressRGB(rgb);const bytes=makeTIFF(payload.bytes,w,h,minX,maxY,px,py,payload.compressed);
-   saveBlob(new Blob([bytes],{type:'image/tiff'}),'geoselva_consulta_georreferenciada.tif');status.textContent=`GeoTIFF preparado (${(bytes.length/1048576).toFixed(1)} MB; EPSG:3857).`;
-  }
- }catch(err){console.error(err);status.textContent='No se pudo exportar: '+(err.message||'error inesperado');toast(status.textContent,true)}finally{appBusy=false;btns.forEach(b=>b.disabled=false)}
-}
-$('download').onclick=download;$('download-side').onclick=download;
-// The map canvas is moved between editor and picker, and never shown on landing.
+// El lienzo se reutiliza físicamente, pero cada mapa conserva su estado propio.
 const mapHost=el('div');mapHost.id='map-host';mapHost.style.display='contents';$('map-area').parentElement.insertBefore(mapHost,$('map-area'));mapHost.append($('map-area'));
-// Fix the semantic layout when returning from the full-screen picker.
 loadTileManifest();loadIndex();loadContextData();updateArt();

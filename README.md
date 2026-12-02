@@ -1,4 +1,4 @@
-# GeoSelva · Consultas rápidas — prototipo v0.9
+# GeoSelva · Consultas rápidas — prototipo v1.0
 
 Aplicación web estática para consultar figuras territoriales de Colombia y componer mapas georreferenciados. Conserva MapBiomas Colombia (Colección 3, 2024) como fondo atenuado por defecto. No necesita cuenta, servidor de aplicación ni dependencias JavaScript instaladas.
 
@@ -12,6 +12,22 @@ Aplicación web estática para consultar figuras territoriales de Colombia y com
 4. Busca un lugar, revisa las figuras que se activan automáticamente y abre la vista de mapa. Usa GeoTIFF como exportación preferida.
 
 No abras `index.html` mediante doble clic; se necesitan peticiones HTTP a los archivos locales (`fetch`). No hace falta conexión para cargar los archivos territoriales, los puntos poblados o las referencias cartográficas **incluidas**; sí puede necesitarse para los polígonos administrativos y para la búsqueda alternativa OSM.
+
+## Cambios de v1.0 (2 de diciembre de 2026)
+
+- La búsqueda cubre toda Colombia y ya no tiene filtro de departamento. El mapa de selección recuerda su propio encuadre; utiliza el mismo caché ligero de fondo y referencias, pero no hereda el zoom del editor. Se conserva la posibilidad de seleccionar el encuadre y un punto en el selector.
+- En móviles, el mapa ocupa la zona bajo la navegación; los controles de capas y leyenda se abren solo cuando se solicitan. Al regresar a etapas anteriores se reinician las personalizaciones de edición; no se vacía el caché geográfico. La casita vuelve a la extensión de partida del editor.
+- Las opciones avanzadas permiten cambiar la opacidad del fondo, además del estilo. La leyenda de coberturas se obtiene bajo demanda; no se leen todos los píxeles del lienzo en cada movimiento. Las consultas de contexto conservan su carga por cuadrícula y escala; los fallos tienen un intervalo de reintento.
+- Exportar mapa abre el diálogo de composición: encuadre actual, 9:16 y 16:9. PNG y PDF con formatos prefijados tienen espacios externos para la leyenda y referencias; GeoTIFF conserva un rectángulo geográfico completo y superpone los elementos seleccionados. La vista previa es orientativa (los márgenes ampliados se completan en la exportación). No hay reducción silenciosa a otro modo de fondo: si el encuadre exige demasiados bloques nativos se pide seleccionar «Archivo ligero» o acercar el mapa. Todas las descargas incluyen el crédito del proyecto y, si se usa MapBiomas, su atribución.
+- `data/mb_export/` contiene 1.389 metateselas PNG indexadas de 1024 × 1024, reproyectadas por vecino más cercano a 30 m/píxel en EPSG:3857 desde el GeoTIFF de clases 2024 adjunto. Solo se consulta este conjunto cuando se pulsa Descargar con máxima calidad; no se carga al navegar ni al abrir el diálogo. La resolución efectiva de salida depende de la extensión y los límites de memoria (4 MP/3.000 px de lado en móvil, 8 MP/4.200 px en escritorio). La alta resolución no recupera detalle por debajo de la resolución del insumo. El mapa compuesto no es un raster de clases para análisis.
+- `export.js` separa la composición del renderizado web. Los bloques necesarios se solicitan en grupos de cuatro y se liberan al terminar. El PDF usa RGB sin pérdida, viewport cartográfico y CRS de proyección EPSG:3857; la compatibilidad con Avenza aún requiere validación. El GeoTIFF se comprime con deflate si el navegador lo permite.
+- No se implementaron alertas ni verificación automática de fuentes. No se añadieron servicios ni dependencias de JavaScript para exportar.
+
+### Publicación y reproducción
+
+Descomprimir el ZIP en la raíz del repositorio (conservar `.nojekyll` y todos los subdirectorios). `data/mb_export` es adicional y no sustituye a `data/mb`. El TIFF fuente de 111 MiB no se incluye ni se sube al repositorio: ya está transformado en bloques menores. Para regenerarlos en un directorio limpio: `python tools/preparar_mapbiomas_export.py ruta/al/colombia_coverage_2024.tif` con rasterio, numpy y Pillow.
+
+Validación de v1.0: se comprobaron la sintaxis de JavaScript, la correspondencia entre identificadores de HTML y referencias directas, y la integridad del conjunto de bloques. El Chromium del entorno bloqueó la navegación local por política administrativa, por lo que no se pudo completar la prueba de interacción ni exportación de punta a punta. Las pruebas de v0.9 que se describen a continuación son históricas, no acreditan el comportamiento de v1.0. Antes de publicar, probar en celular físico y escritorio, las tres composiciones y formatos; comprobar GeoTIFF en QGIS y PDF en Avenza.
 
 ## Cambios de v0.9
 
